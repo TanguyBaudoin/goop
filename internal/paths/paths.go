@@ -66,6 +66,15 @@ type config struct {
 	LastBucketUpdate string `json:"last_bucket_update,omitempty"`
 	// BucketTTL, in seconds, overrides how long buckets stay fresh.
 	BucketTTL *int64 `json:"bucket_ttl_seconds,omitempty"`
+	// Aliases maps an alias name to the goop arguments it stands for.
+	//
+	// goop's own arguments, not a shell command: Scoop stores an alias as
+	// a PowerShell script it later executes, which makes every alias an
+	// arbitrary-code entry point in a config file. The documented Scoop
+	// examples are all one goop invocation anyway (`scoop uninstall
+	// $args[0]`, `scoop update *`), and appending the caller's own
+	// arguments covers the positional case without an eval.
+	Aliases map[string][]string `json:"aliases,omitempty"`
 }
 
 // defaultBucketTTL matches real Scoop's own threshold
@@ -281,6 +290,48 @@ func SetConfiguredNoProxy(hosts []string) error {
 // UnsetConfiguredNoProxy clears the bypass list.
 func UnsetConfiguredNoProxy() error {
 	return updateConfig(func(c *config) { c.NoProxy = nil })
+}
+
+// Aliases returns the user's command aliases: alias name -> the goop
+// arguments it stands for.
+func Aliases() map[string][]string {
+	c, err := loadConfig()
+	if err != nil || len(c.Aliases) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(c.Aliases))
+	for k, v := range c.Aliases {
+		out[k] = append([]string(nil), v...)
+	}
+	return out
+}
+
+// SetAlias persists one alias, replacing any alias of that name.
+func SetAlias(name string, expansion []string) error {
+	if name == "" || len(expansion) == 0 {
+		return fmt.Errorf("an alias needs a name and something to expand to")
+	}
+	return updateConfig(func(c *config) {
+		if c.Aliases == nil {
+			c.Aliases = map[string][]string{}
+		}
+		c.Aliases[name] = append([]string(nil), expansion...)
+	})
+}
+
+// UnsetAlias removes one alias, reporting whether there was one.
+func UnsetAlias(name string) (bool, error) {
+	existed := false
+	err := updateConfig(func(c *config) {
+		if _, ok := c.Aliases[name]; ok {
+			existed = true
+			delete(c.Aliases, name)
+		}
+		if len(c.Aliases) == 0 {
+			c.Aliases = nil
+		}
+	})
+	return existed, err
 }
 
 // EnvProxyConfigured reports whether any of the standard HTTP_PROXY/

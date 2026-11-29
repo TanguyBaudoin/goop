@@ -74,6 +74,36 @@ is not a replacement.
 | NR-06 | Shim behaviour strictly equivalent | **Met** |
 | NR-07 | Reversibility: a user can return to Scoop without reinstalling their tools | **Partial** |
 
+**NR-06 was Met on the dispatch and not on the directory, and the gap
+cost a command.** Argument, exit-code and stdio fidelity were equivalent
+and tested. What was not equivalent was what happens when two packages
+declare the same command name. goop overwrote, silently; Scoop warns and
+renames the displaced sidecar to `<name>.shim.<app>`, promoting the most
+recently displaced one back when the winner is removed.
+
+Reproduced against the real buckets before anything was written:
+
+```
+goop install btop        -> shim btop -> apps\btop\current\btop.exe
+goop install btop-lhm    -> shim btop overwritten, no warning
+goop uninstall btop-lhm  -> the btop shim is deleted
+goop list                -> btop 1.0.5 still installed, command gone
+```
+
+Not a corner case: **415 shim names in the real main+extras corpus are
+declared by two or more manifests** (`basename` by five). goop now uses
+Scoop's on-disk layout for this, so a shims directory shared between the
+two reads the same in both, and `goop shim alter` is how a contested
+name is settled.
+
+Found while implementing it, and fixed with it: goop wrote sidecar paths
+with every separator escaped (`path = "C:\\Users\\..."`) where Scoop
+writes them verbatim, and never undid the escaping on read. Windows
+collapses repeated separators, so the shims worked and the doubling
+surfaced only when the path was displayed. New sidecars are written in
+Scoop's dialect; both are still read, distinguished by the fact that a
+Windows path cannot contain a control character.
+
 **NR-07 is partial, and was overstated until now.** The on-disk layout is
 genuinely Scoop's — `apps\<name>\<version>\` with a `current` junction —
 so packages installed by goop are not locked into a private format and
@@ -288,6 +318,31 @@ Requirements with no Scoop equivalent, added during implementation.
 | FR-56 | Maven coordinates installable as first-class packages | Important | **Met** |
 | FR-57 | Shell completion for PowerShell and bash, self-registering | Important | **Met** |
 | FR-58 | User-configurable behaviour: install root, cache limit, bucket staleness | Important | **Met** |
+| FR-59 | Describe a package that is not installed, from its manifest (`info`) | Important | **Met** |
+| FR-60 | Print a manifest as the bucket ships it (`cat`) | Important | **Met** |
+| FR-61 | Report what a command actually runs, and what shadows it (`which`) | Important | **Met** |
+| FR-62 | Print a package's install location (`prefix`), open its website (`home`) | Important | **Met** |
+| FR-63 | Inspect and manage the shims directory, contested names included (`shim`) | Important | **Met** |
+| FR-64 | User-defined subcommands (`alias`) | Important | **Met** |
+
+**FR-59 to FR-64 close the command-surface gap against Scoop.** Measured
+rather than assumed: Scoop's own `libexec\scoop-*.ps1` is 28 commands,
+and of those, six had no goop equivalent (`cat`, `which`, `prefix`,
+`home`, `shim`, `alias`) while `info` existed but refused any package
+that was not installed — the one question it is reached for most. Three
+others needed nothing: `checkup` is `goop doctor`, `status` is
+`goop update --dry-run`, and `export`/`import` are `goop machine
+export`/`restore`. Two stay deliberately absent and are listed in §4.2:
+`create` (manifest authoring) and `virustotal` (third-party scanning).
+
+**FR-64 diverges from Scoop on purpose.** Scoop stores an alias as a
+PowerShell script and executes it, which makes every alias in a config
+file an arbitrary-code entry point. A goop alias expands to goop's own
+arguments with the caller's appended, which covers every documented
+Scoop example (`scoop uninstall $args[0]`, `scoop update *`) with no
+eval. The cost is stated rather than hidden: a goop alias cannot pipe,
+chain, or call anything but goop. A shell function already does that,
+and is the right place for it.
 
 **FR-53 deliberately follows declared dependencies only**, never the
 implicit extraction helpers of TR-06. Removing 7zip must not remove every

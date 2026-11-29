@@ -703,6 +703,34 @@ func Resolve(spec manifest.Spec) (bucketName string, m manifest.Manifest, err er
 	return Find(spec.Name)
 }
 
+// ManifestFile locates spec's manifest the way Resolve does, and
+// returns the bucket it came from, where the file is, and its bytes
+// exactly as they sit on disk.
+//
+// Raw bytes rather than the decoded form because `goop cat` has to show
+// what the bucket actually ships. A manifest round-trips through Decode
+// intact for the fields goop models, but formatting, key order, and
+// anything goop does not model do not survive a re-encode -- and those
+// are precisely what someone reads a manifest to check.
+//
+// It finds the manifest by calling Resolve and then reads the file,
+// which decodes it once more than strictly needed. That is one JSON
+// decode of one file, and it buys exactly identical not-found,
+// wrong-bucket and malformed-manifest reporting instead of a second
+// copy of the priority search that could drift from the first.
+func ManifestFile(spec manifest.Spec) (bucketName, path string, raw []byte, err error) {
+	bucketName, _, err = Resolve(spec)
+	if err != nil {
+		return "", "", nil, err
+	}
+	path = filepath.Join(manifestDir(paths.Bucket(bucketName)), spec.Name+".json")
+	raw, err = os.ReadFile(path)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return bucketName, path, raw, nil
+}
+
 func readManifest(bucketName, appName string) (manifest.Manifest, error) {
 	dir := manifestDir(paths.Bucket(bucketName))
 	file := filepath.Join(dir, appName+".json")

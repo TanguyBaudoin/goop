@@ -103,11 +103,21 @@ ones that aren't met. There's a "Known gaps" section, and it isn't empty.
 
 ```powershell
 goop search jq                 # find it
+goop info jq                   # what it is -- works before you install it
 goop install jq                # install it
-goop info jq                   # where it came from, what it provides
 goop list                      # what you have
 goop update                    # bring everything up to date
 goop uninstall jq              # remove it
+```
+
+Looking closer, without changing anything:
+
+```powershell
+goop cat jq                    # the manifest exactly as the bucket ships it
+goop which jq                  # what `jq` actually runs, and what shadows it
+goop prefix jq                 # where it lives -- stable across updates
+goop home jq                   # open the project's own site
+goop doctor                    # what's wrong with this installation
 ```
 
 Installs are all-or-nothing. goop stages a package in a temporary
@@ -130,6 +140,44 @@ Pin something you don't want moving:
 goop hold zulu17-jdk           # `goop update` will skip it now
 goop unhold zulu17-jdk
 ```
+
+### When two packages want the same command name
+
+This is ordinary, not exotic: 415 command names in the real `main` and
+`extras` buckets are declared by two or more packages. `basename` by
+five. Install both `btop` and `btop-lhm` and they both want to be
+`btop`.
+
+The one installed last wins, goop says so, and the other is kept:
+
+```powershell
+goop shim info btop            # who provides it, and who else could
+goop shim alter btop btop      # hand the name to the other one
+goop shim list                 # every shim, its package, its real target
+```
+
+Uninstalling the winner gives the name back to whoever else provides it,
+rather than taking the command away with it.
+
+You can also shim something goop never installed:
+
+```powershell
+goop shim add mytool D:\tools\mytool.exe
+goop shim rm mytool
+```
+
+### Your own subcommands
+
+```powershell
+goop alias add up update       # then `goop up`
+goop alias add rm uninstall    # then `goop rm jq`
+goop alias list
+```
+
+An alias stands for goop's own arguments, with yours appended. It cannot
+call anything but goop, and a name that is already a goop command is
+refused — so no alias can quietly redefine what `goop install` means.
+For anything beyond that, a shell function is the right tool.
 
 ### Tab completion
 
@@ -577,8 +625,10 @@ AppLocker or WDAC will refuse it.
 
 **No `checkver`/`autoupdate`.** Those generate new manifest versions and
 are a bucket *maintainer's* tools; goop consumes buckets rather than
-producing them. This is the one place it isn't a drop-in replacement for
-the whole `scoop` command set.
+producing them, and `scoop create` is absent for the same reason. With
+`virustotal` — which needs an API key and sends your data to a third
+party, where goop verifies hashes instead — those are the only commands
+of Scoop's 28 that goop does not have an answer for.
 
 Full list with statuses in [REQUIREMENTS.md](REQUIREMENTS.md).
 

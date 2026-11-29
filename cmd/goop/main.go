@@ -128,6 +128,17 @@ func run(args []string) int {
 		return 2
 	}
 
+	// A user-defined alias expands before dispatch, so an alias is
+	// indistinguishable from a command at the point of use -- and a real
+	// command can never be shadowed, because alias add refuses a name
+	// that is one. See alias_cli.go.
+	expanded, err := resolveAlias(args)
+	if err != nil {
+		ui.Fail("%v", err)
+		return 2
+	}
+	args = expanded
+
 	// Keep topLevelCommands (completion.go) in sync with the cases below --
 	// it's what `goop <tab>` offers.
 	switch args[0] {
@@ -139,6 +150,18 @@ func run(args []string) int {
 		return cmdUpdate(args[1:])
 	case "list":
 		return cmdList(args[1:])
+	case "cat":
+		return cmdCat(args[1:])
+	case "which":
+		return cmdWhich(args[1:])
+	case "prefix":
+		return cmdPrefix(args[1:])
+	case "home":
+		return cmdHome(args[1:])
+	case "shim":
+		return cmdShim(args[1:])
+	case "alias":
+		return cmdAlias(args[1:])
 	case "info":
 		return cmdInfo(args[1:])
 	case "search":
@@ -232,7 +255,13 @@ func buildHelp() []helpEntry {
 
 	section("inspect")
 	cmd("goop list [--tree]", "installed apps; --tree groups them by profile, nesting dependencies")
-	cmd("goop info <name>", "full provenance: URL(s), hash(es), bucket, install time (FR-42)")
+	cmd("goop info [<bucket>/]<name>", "full provenance: URL(s), hash(es), bucket, install time (FR-42)")
+	cmd("", "works on a package that is not installed too, read from the manifest")
+	cmd("goop cat [<bucket>/]<name>", "print the manifest exactly as the bucket ships it; the origin goes to stderr")
+	cmd("goop which <command>", "what that command actually runs, resolved through the shim")
+	cmd("", "warns when something earlier on PATH shadows goop's shim")
+	cmd("goop prefix <name>", "where a package is installed -- the `current` path, stable across updates")
+	cmd("goop home [<bucket>/]<name> [--print]", "open the project's own website; --print only writes the address")
 	cmd("goop depends <spec>", "full dependency closure in install order, the app itself last")
 	cmd("", "includes the extraction helpers (7zip/innounp/dark) an install would pull in")
 	cmd("goop download <spec>...", "fetch + hash-verify into the cache without installing (prime an offline sync)")
@@ -258,6 +287,25 @@ func buildHelp() []helpEntry {
 	cmd("", "with no name, also prunes PATH entries left by superseded versions (under <root>\\apps only)")
 	cmd("goop search <query> [--bin]", "query is a case-insensitive regex matched against manifest names")
 	cmd("", "--bin also matches each manifest's `bin` field (e.g. `rg` -> ripgrep), decoding every manifest so slower")
+	blank()
+
+	section("shims")
+	cmd("goop shim list [pattern...]", "every shim, with the package providing it and its real target")
+	cmd("", "patterns are regexes, OR-joined, matched against the name")
+	cmd("goop shim info <name>", "one shim in detail, alternatives included")
+	cmd("goop shim add <name> <exe> [args...]", "shim a program goop did not install")
+	cmd("goop shim rm <name>...", "remove a shim; a package that also provides the name gets it back")
+	cmd("goop shim alter <name> [<app>]", "choose which package provides a contested command name")
+	cmd("", "two packages declaring the same name is routine (415 in main+extras): the")
+	cmd("", "displaced one is kept as <name>.shim.<app> and can be switched back to")
+	blank()
+
+	section("aliases")
+	cmd("goop alias add <name> <goop-args>...", "a goop subcommand of your own, e.g. `goop alias add up update`")
+	cmd("", "expands to goop's own arguments with yours appended; it cannot call anything else")
+	cmd("", "a name that is already a goop command is refused")
+	cmd("goop alias rm <name>...", "remove aliases")
+	cmd("goop alias list", "what each alias expands to")
 	blank()
 
 	section("buckets")
@@ -1640,15 +1688,23 @@ func printAppTree(name string, byName map[string]installer.Record, prefix string
 	}
 }
 
+// cmdInfo describes a package, installed or not.
+//
+// It used to require the package to be installed, which made the one
+// question it is reached for most -- "what is this thing, before I
+// install it" -- the one question it could not answer. For a package
+// that is not installed the same fields are read from the bucket
+// manifest instead, and the output says so plainly rather than
+// pretending the two cases are the same.
 func cmdInfo(args []string) int {
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: goop info <name>")
+		fmt.Fprintln(os.Stderr, "usage: goop info [<bucket>/]<name>")
 		return 2
 	}
-	rec, err := installer.Info(args[0])
+	spec := manifest.ParseSpec(args[0])
+	rec, err := installer.Info(spec.Name)
 	if err != nil {
-		ui.Fail("info: %v", err)
-		return 1
+		return infoFromBucket(spec)
 	}
 
 	field := func(label, value string) {
@@ -1672,6 +1728,7 @@ func cmdInfo(args []string) int {
 		field("license", license)
 	}
 	field("installed", rec.InstalledAt.Format("2006-01-02 15:04:05 MST"))
+	field("location", paths.AppCurrent(rec.Name))
 
 	if len(rec.URLs) > 0 {
 		fmt.Println()
@@ -1702,6 +1759,100 @@ func cmdInfo(args []string) int {
 			}
 		}
 	}
+	return 0
+}
+
+// infoFromBucket describes a package that is not installed, from its
+// manifest.
+//
+// Resolved for this machine's architecture, like an install would be, so
+// the URLs and hashes shown are the ones that would actually be
+// downloaded -- a manifest's `architecture.64bit` block is where most of
+// the real content lives, and printing the unresolved form would show
+// an empty source list for a great many packages.
+func infoFromBucket(spec manifest.Spec) int {
+	bucketName, m, err := bucket.Resolve(spec)
+	if err != nil {
+		ui.Fail("info: %v", err)
+		return 1
+	}
+	archKey, err := manifest.HostArchKey()
+	if err != nil {
+		ui.Fail("info: %v", err)
+		return 1
+	}
+	r, err := m.Resolve(spec.Name, archKey)
+	if err != nil {
+		ui.Fail("info: %s: %v", spec.Name, err)
+		return 1
+	}
+
+	field := func(label, value string) {
+		fmt.Printf("%s  %s\n", ui.Bold(padLabel(label, 13)), value)
+	}
+	field("name", r.Name)
+	if r.Description != "" {
+		field("description", r.Description)
+	}
+	field("version", r.Version)
+	field("bucket", bucketName)
+	field("architecture", archKey)
+	if r.Homepage != "" {
+		field("website", strings.TrimRight(r.Homepage, "/"))
+	}
+	if r.LicenseIdentifier != "" {
+		license := r.LicenseIdentifier
+		if r.LicenseURL != "" {
+			license = fmt.Sprintf("%s (%s)", license, r.LicenseURL)
+		}
+		field("license", license)
+	}
+	field("installed", ui.Yellow("no"))
+
+	if len(r.Depends) > 0 {
+		field("depends", strings.Join(r.Depends, ", "))
+	}
+	if len(r.URLs) > 0 {
+		fmt.Println()
+		fmt.Println(ui.Bold("source:"))
+		for i, u := range r.URLs {
+			fmt.Printf("  %s\n", u)
+			if i < len(r.Hashes) {
+				fmt.Printf("  %s\n", ui.Dim(r.Hashes[i]))
+			}
+		}
+	}
+	if len(r.Bin) > 0 {
+		fmt.Println()
+		fmt.Println(ui.Bold("bin:"))
+		for _, b := range r.Bin {
+			fmt.Printf("  %s %s %s.exe\n", b.Exe, ui.Dim("->"), b.Name)
+		}
+	}
+	// Worth knowing before installing, not after: these are the fields
+	// that make an install do more than unpack a directory.
+	var notable []string
+	if !r.Installer.IsZero() {
+		notable = append(notable, "runs an installer")
+	}
+	if r.PreInstall != "" || r.PostInstall != "" {
+		notable = append(notable, "runs a script")
+	}
+	if len(r.Persist) > 0 {
+		notable = append(notable, "persists data across versions")
+	}
+	if len(r.Shortcuts) > 0 {
+		notable = append(notable, "creates Start Menu shortcuts")
+	}
+	if len(r.EnvSet) > 0 || len(r.EnvAddPath) > 0 {
+		notable = append(notable, "changes your environment")
+	}
+	if len(notable) > 0 {
+		fmt.Println()
+		fmt.Printf("%s %s\n", ui.Bold("on install:"), strings.Join(notable, ", "))
+	}
+	fmt.Println()
+	fmt.Println(ui.Dim(fmt.Sprintf("install with: goop install %s/%s", bucketName, r.Name)))
 	return 0
 }
 

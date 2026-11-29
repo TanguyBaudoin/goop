@@ -11,6 +11,7 @@ import (
 	"github.com/TanguyBaudoin/goop/internal/bucket"
 	"github.com/TanguyBaudoin/goop/internal/installer"
 	"github.com/TanguyBaudoin/goop/internal/mavenrepo"
+	"github.com/TanguyBaudoin/goop/internal/paths"
 	"github.com/TanguyBaudoin/goop/internal/profile"
 	"github.com/TanguyBaudoin/goop/internal/ui"
 )
@@ -23,6 +24,7 @@ var topLevelCommands = []string{
 	"install", "uninstall", "update", "reinstall", "use", "list", "info", "search", "depends", "cleanup", "download", "doctor", "reset", "hold", "unhold", "cache", "bucket", "maven-repo",
 	"machine", "adopt", "digest",
 	"migrate", "profile", "why", "auth", "verify",
+	"cat", "which", "prefix", "home", "shim", "alias",
 	"config", "completion", "self-update", "version", "help",
 }
 
@@ -72,6 +74,12 @@ func cmdCompletion(args []string) int {
 		return 0
 	case "__profiles":
 		printLines(profileNames())
+		return 0
+	case "__shims":
+		printLines(shimNames())
+		return 0
+	case "__aliases":
+		printLines(aliasNames())
 		return 0
 	default:
 		fmt.Fprintln(os.Stderr, completionUsage)
@@ -222,6 +230,27 @@ func profileNames() []string {
 	return names
 }
 
+func shimNames() []string {
+	entries, err := installer.ListShims()
+	if err != nil {
+		return nil
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name
+	}
+	return names
+}
+
+func aliasNames() []string {
+	var names []string
+	for n := range paths.Aliases() {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
 // availableAppNames lists every app installable via `goop install`,
 // bare and bucket-qualified (e.g. both "jq" and "main/jq") so either
 // form completes -- drawn from a plain manifest-filename listing per
@@ -292,8 +321,22 @@ Register-ArgumentCompleter -Native -CommandName 'goop' -ScriptBlock {
         'cleanup' {
             if ($n -eq 2) { return Complete (& goop completion __apps 2>$null) }
         }
-        'info' {
+        { $_ -in 'info','cat','home' } {
+            if ($n -eq 2) { return Complete (& goop completion __available 2>$null) }
+        }
+        'prefix' {
             if ($n -eq 2) { return Complete (& goop completion __apps 2>$null) }
+        }
+        'which' {
+            if ($n -eq 2) { return Complete (& goop completion __shims 2>$null) }
+        }
+        'shim' {
+            if ($n -eq 2) { return Complete @('list','info','add','rm','alter') }
+            if ($n -eq 3 -and $tokens[2] -in @('info','rm','remove','alter')) { return Complete (& goop completion __shims 2>$null) }
+        }
+        'alias' {
+            if ($n -eq 2) { return Complete @('add','rm','list') }
+            if ($n -eq 3 -and $tokens[2] -in @('rm','remove')) { return Complete (& goop completion __aliases 2>$null) }
         }
         'download' {
             if ($n -ge 2) { return Complete (& goop completion __available 2>$null) }
@@ -346,11 +389,28 @@ _goop_completions() {
 
     local sub="${COMP_WORDS[1]}"
     case "$sub" in
-        uninstall|update|info|cleanup|reset|hold|unhold)
+        uninstall|update|cleanup|reset|hold|unhold|prefix)
             COMPREPLY=( $(compgen -W "$(goop completion __apps 2>/dev/null)" -- "$cur") )
             ;;
-        install|depends|download)
+        install|depends|download|info|cat|home)
             COMPREPLY=( $(compgen -W "$(goop completion __available 2>/dev/null)" -- "$cur") )
+            ;;
+        which)
+            COMPREPLY=( $(compgen -W "$(goop completion __shims 2>/dev/null)" -- "$cur") )
+            ;;
+        shim)
+            if [ "$COMP_CWORD" -eq 2 ]; then
+                COMPREPLY=( $(compgen -W "list info add rm alter" -- "$cur") )
+            elif [ "$COMP_CWORD" -eq 3 ] && { [ "${COMP_WORDS[2]}" = "info" ] || [ "${COMP_WORDS[2]}" = "rm" ] || [ "${COMP_WORDS[2]}" = "alter" ]; }; then
+                COMPREPLY=( $(compgen -W "$(goop completion __shims 2>/dev/null)" -- "$cur") )
+            fi
+            ;;
+        alias)
+            if [ "$COMP_CWORD" -eq 2 ]; then
+                COMPREPLY=( $(compgen -W "add rm list" -- "$cur") )
+            elif [ "$COMP_CWORD" -eq 3 ] && [ "${COMP_WORDS[2]}" = "rm" ]; then
+                COMPREPLY=( $(compgen -W "$(goop completion __aliases 2>/dev/null)" -- "$cur") )
+            fi
             ;;
         bucket)
             if [ "$COMP_CWORD" -eq 2 ]; then

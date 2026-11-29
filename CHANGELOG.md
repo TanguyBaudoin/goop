@@ -11,6 +11,123 @@ install or pinned file is called out explicitly under **Changed**.
 `goop version` reports the running build, including the commit it was
 built from — quote it in bug reports.
 
+## [Unreleased]
+
+Closes the command-surface gap against Scoop. Measured rather than
+assumed: Scoop's own `libexec\scoop-*.ps1` is 28 commands, six of which
+had no goop equivalent, while `info` existed but refused the one
+question it is reached for most.
+
+Implementing one of the six — `shim` — turned up a defect that had been
+losing commands silently, so this release fixes two bugs it did not set
+out to look for.
+
+### Fixed
+
+- **Two packages declaring the same command name no longer costs one of
+  them its command.** goop overwrote the shim, silently, and the damage
+  showed up on removal. Reproduced against the real buckets before
+  anything was written:
+
+  ```
+  goop install btop        -> shim btop -> apps\btop\current\btop.exe
+  goop install btop-lhm    -> shim btop overwritten, no warning
+  goop uninstall btop-lhm  -> the btop shim is deleted
+  goop list                -> btop 1.0.5 still installed, command gone
+  ```
+
+  Not a corner case. **415 command names in the real `main`+`extras`
+  corpus are declared by two or more manifests** — `basename` by five,
+  `7z` by 7zip and nanazip, `arch` by three.
+
+  goop now uses Scoop's own on-disk answer, so a shims directory shared
+  between the two reads the same in both: the displaced sidecar is kept
+  as `<name>.shim.<app>`, the collision is reported rather than silent,
+  and removing the winner promotes the most recently displaced
+  alternative back instead of deleting the name. `goop shim alter` is
+  how a contested name is settled deliberately. (NR-06, which was Met on
+  the dispatch and not on the directory.)
+
+  A shim with no owning package — added by hand, or pointed at
+  `C:\Program Files` by a nonportable package's `post_install`, 16 of
+  those on the development machine — is still overwritten. An
+  alternative is only worth keeping if some uninstall would promote it
+  back, and for those nothing ever would.
+
+- **Sidecar paths are written in Scoop's dialect.** goop escaped every
+  separator (`path = "C:\\Users\\..."`) where Scoop writes the path
+  verbatim, and never undid the escaping on read. Windows collapses
+  repeated separators, so the shims worked and the doubling surfaced
+  only where the path was displayed — which is how `goop which` found
+  it on its first run. Both dialects are still read, told apart by the
+  fact that a Windows path cannot contain a control character: a
+  literal `C:\temp\new` unquotes "successfully" into a tab and a
+  newline, which is precisely the signal it was never escaped.
+
+### Added
+
+- **`goop info` works on a package that is not installed.** It refused
+  anything without a receipt, which made "what is this, before I install
+  it" the one question it could not answer. For a package that is not
+  installed the same fields are read from the bucket manifest, resolved
+  for this machine's architecture so the URLs and hashes shown are the
+  ones that would actually be downloaded, and the output says plainly
+  that it is not installed. It also now prints where an installed
+  package lives.
+
+- **`goop cat [<bucket>/]<name>`** prints the manifest exactly as the
+  bucket ships it, bytes unchanged — formatting, key order, and fields
+  goop does not model included, since those are what someone reads a
+  manifest to check. The origin goes to stderr so `goop cat jq >
+  jq.json` produces a usable file.
+
+- **`goop which <command>`** reports what a command actually runs,
+  resolved through the sidecar rather than naming the shim stub, and
+  warns when something earlier on PATH shadows goop's shim — the failure
+  where goop says one thing and the shell runs another.
+
+- **`goop prefix <name>`** prints a package's install location: the
+  `current` path, which stays valid across updates and is therefore the
+  one worth pasting into a build configuration.
+
+- **`goop home [<bucket>/]<name>`** opens the project's own website,
+  for an installed package or not. A manifest is third-party data, so
+  only `http` and `https` are handed to the protocol handler, and the
+  URL goes through no shell on the way.
+
+- **`goop shim <list|info|add|rm|alter>`** makes the shims directory
+  inspectable and managed. `list` takes OR-joined regex patterns and
+  shows each shim's package and real target; `add` shims a program goop
+  never installed; `alter` settles a contested name. `add` refuses a
+  name a package provides, because an external shim has no uninstall to
+  promote the package's sidecar back out of an alternative.
+
+- **`goop alias <add|rm|list>`** gives you goop subcommands of your own:
+  `goop alias add up update`, then `goop up`. An alias expands to goop's
+  own arguments with the caller's appended, which covers every
+  documented Scoop alias (`scoop uninstall $args[0]`, `scoop update *`)
+  without storing and executing a PowerShell script — Scoop's approach
+  makes every alias in a config file an arbitrary-code entry point. A
+  name that is already a command is refused, chains resolve, and a
+  circular pair is reported rather than entered. The limit is stated
+  rather than hidden: a goop alias cannot pipe, chain, or call anything
+  but goop, which is what a shell function is for.
+
+Nothing was needed for three more of Scoop's commands: `checkup` is
+`goop doctor`, `status` is `goop update --dry-run`, and
+`export`/`import` are `goop machine export`/`restore`. Two stay
+deliberately absent: `create` (manifest authoring, a bucket
+maintainer's job) and `virustotal` (needs an API key and sends your data
+to a third party; goop verifies hashes instead).
+
+### Verified
+
+8/8 on the real-download install harness, which exercises the rewritten
+shim creation path against real archives and real hooks; the full suite
+green; 14 mutations each caught by the test that should catch it, one of
+which was useless first time and exposed a test passing for the wrong
+reason.
+
 ## [0.10.0] — 2026-11-27
 
 goop's own binary becomes a package, which removes the only part of the
