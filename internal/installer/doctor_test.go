@@ -83,7 +83,7 @@ func TestDiagnose_CleanInstallIsSilent(t *testing.T) {
 	if err := os.WriteFile(exe, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeShim(t, "jq", exe)
+	writeTestShim(t, "jq", exe)
 
 	if findings := diagnose(t); len(findings) != 0 {
 		for _, f := range findings {
@@ -196,7 +196,7 @@ func TestDiagnose_ShimPointingNowhere(t *testing.T) {
 	isolateRoot(t)
 	isolateEnvRegistry(t)
 	realInstall(t, "jq", "1.7.1")
-	writeShim(t, "jq", filepath.Join(paths.AppVersion("jq", "1.7.1"), "jq.exe")) // never created
+	writeTestShim(t, "jq", filepath.Join(paths.AppVersion("jq", "1.7.1"), "jq.exe")) // never created
 
 	f := findingFor(diagnose(t), "shim-target-missing")
 	if f == nil {
@@ -224,7 +224,7 @@ func TestDiagnose_ShimStillPointingIntoStaging(t *testing.T) {
 	if err := os.WriteFile(target, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeShim(t, "jq", target)
+	writeTestShim(t, "jq", target)
 
 	f := findingFor(diagnose(t), "shim-target-missing")
 	if f == nil {

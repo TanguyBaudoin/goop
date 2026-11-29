@@ -89,3 +89,71 @@ func TestSidecarPath(t *testing.T) {
 		}
 	}
 }
+
+// TestParseSidecar_BothDialects pins how the two spellings that exist
+// in the wild are read.
+//
+// A shims directory can be shared with Scoop, which writes the path
+// verbatim between quotes. goop used to write it through %q, escaping
+// every separator, and never undid that on the way back. Windows
+// collapses repeated separators so the shims kept working, and the
+// doubling surfaced only where the path was displayed.
+//
+// The two cannot be told apart by looking for backslashes, because a
+// literal Scoop path like C:\temp\new unquotes "successfully" into a
+// tab and a newline. A Windows path cannot contain a control character,
+// so that is the signal the value was never escaped.
+func TestParseSidecar_BothDialects(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "scoop writes the path verbatim",
+			body: `path = "C:\Users\me\scoop\apps\jq\current\jq.exe"`,
+			want: `C:\Users\me\scoop\apps\jq\current\jq.exe`,
+		},
+		{
+			name: "older goop escaped every separator",
+			body: `path = "C:\\Users\\me\\goop\\apps\\jq\\current\\jq.exe"`,
+			want: `C:\Users\me\goop\apps\jq\current\jq.exe`,
+		},
+		{
+			name: "verbatim path whose segments look like escapes",
+			body: `path = "C:\temp\new\apps\back\forms\very.exe"`,
+			want: `C:\temp\new\apps\back\forms\very.exe`,
+		},
+		{
+			name: "escaped path whose segments look like escapes",
+			body: `path = "C:\\temp\\new\\apps\\back\\forms\\very.exe"`,
+			want: `C:\temp\new\apps\back\forms\very.exe`,
+		},
+		{
+			name: "verbatim UNC path",
+			body: `path = "\\server\share\tools\jq.exe"`,
+			want: `\\server\share\tools\jq.exe`,
+		},
+		{
+			name: "unquoted, as a hand-edited file may be",
+			body: `path = C:\tools\jq.exe`,
+			want: `C:\tools\jq.exe`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sc, err := ParseSidecar(strings.NewReader(tt.body))
+			if err != nil {
+				t.Fatalf("ParseSidecar: %v", err)
+			}
+			if sc.Path != tt.want {
+				t.Errorf("path = %q, want %q", sc.Path, tt.want)
+			}
+			for _, r := range sc.Path {
+				if r < 0x20 {
+					t.Fatalf("path contains a control character (%q): an escape was applied to a verbatim path", sc.Path)
+				}
+			}
+		})
+	}
+}

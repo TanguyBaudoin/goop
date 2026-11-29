@@ -280,10 +280,11 @@ func uninstallRec(appName string, force bool, cascadeStack []string) error {
 				continue
 			}
 			seenBin[name] = true
-			Logf("%s: removing shim %s.shim", appName, name)
-			os.Remove(filepath.Join(paths.Shims(), name+".shim"))
-			Logf("%s: removing shim %s.exe", appName, name)
-			os.Remove(filepath.Join(paths.Shims(), name+".exe"))
+			// Not a plain delete: another installed app may declare the
+			// same name and have been displaced into an alternative, in
+			// which case it gets the command back instead of losing it
+			// along with this one. See shims.go.
+			removeShimFor(appName, name)
 		}
 
 		for _, s := range rec.Shortcuts {

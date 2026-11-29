@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -109,9 +110,35 @@ func splitAssignment(line string) (key, value string, ok bool) {
 	return key, value, true
 }
 
+// unquote strips the quotes around a sidecar value, and undoes
+// backslash escaping only where the value unmistakably carries it.
+//
+// Two dialects exist in the wild, in the same directory, because a
+// shims directory can be shared with Scoop:
+//
+//	Scoop: path = "C:\Users\me\apps\jq\current\jq.exe"
+//	goop:  path = "C:\\Users\\me\\apps\\jq\\current\\jq.exe"
+//
+// goop wrote the second because it formatted the path with %q, and
+// never undid it. Windows collapses repeated separators, so the shims
+// kept working and the doubling only showed up where the path was
+// displayed rather than opened.
+//
+// New sidecars are written in Scoop's dialect (see installer.writeShim),
+// so this only has to keep reading the ones already on disk. Trying
+// strconv.Unquote and keeping the result when it succeeds would be
+// wrong: a literal Scoop path like C:\temp\new unquotes "successfully"
+// into a tab and a newline. A Windows path cannot contain a control
+// character, so that is exactly the signal that the value was never
+// escaped in the first place.
 func unquote(s string) string {
-	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		return s[1 : len(s)-1]
+	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
+		return s
 	}
-	return s
+	literal := s[1 : len(s)-1]
+	unescaped, err := strconv.Unquote(s)
+	if err != nil || strings.ContainsFunc(unescaped, func(r rune) bool { return r < 0x20 }) {
+		return literal
+	}
+	return unescaped
 }

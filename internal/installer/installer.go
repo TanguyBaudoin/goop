@@ -963,6 +963,9 @@ func dirIsEmptyOrAbsent(path string) (bool, error) {
 // createShims materializes one shim per bin entry, hard-linked from a
 // single embedded shim binary (TR-24), pointed through the `current`
 // junction so an upgrade never needs to touch existing shims.
+//
+// A name another app already provides is not overwritten outright: see
+// shims.go for the alternatives mechanism writeShim goes through.
 func createShims(appName string, bins []manifest.BinEntry) error {
 	if len(bins) == 0 {
 		return nil
@@ -991,19 +994,8 @@ func createShims(appName string, bins []manifest.BinEntry) error {
 			return fmt.Errorf("shim %s would point at a missing target %s -- the manifest's bin entry %q does not match what was installed", b.Name, targetPath, b.Exe)
 		}
 
-		shimExe := filepath.Join(paths.Shims(), b.Name+".exe")
-		os.Remove(shimExe) // fine if it doesn't exist; reinstall/upgrade case
-		if err := os.Link(paths.ShimMaster(), shimExe); err != nil {
-			return fmt.Errorf("create shim %s: %w", b.Name, err)
-		}
-
-		content := fmt.Sprintf("path = %q\n", targetPath)
-		if b.Args != "" {
-			content += fmt.Sprintf("args = %q\n", b.Args)
-		}
-		sidecar := filepath.Join(paths.Shims(), b.Name+".shim")
-		if err := os.WriteFile(sidecar, []byte(content), 0o644); err != nil {
-			return fmt.Errorf("write sidecar for %s: %w", b.Name, err)
+		if err := writeShim(b.Name, targetPath, b.Args, appName); err != nil {
+			return err
 		}
 	}
 	return nil

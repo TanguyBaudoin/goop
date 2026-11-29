@@ -51,7 +51,7 @@ func fakeInstall(t *testing.T, rec Record, profiles ...string) {
 }
 
 // writeShim creates the sidecar a working shim has, pointing at target.
-func writeShim(t *testing.T, name, target string) {
+func writeTestShim(t *testing.T, name, target string) {
 	t.Helper()
 	if err := os.MkdirAll(paths.Shims(), 0o755); err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestCheck_BrokenShim(t *testing.T) {
 		Bin: []manifest.BinEntry{{Name: "jq"}},
 	}, "chipa")
 
-	writeShim(t, "jq", filepath.Join(root, "nowhere", "jq.exe"))
+	writeTestShim(t, "jq", filepath.Join(root, "nowhere", "jq.exe"))
 	if got := checkReason(t, oneProfile("jq", profileset.Pin{Version: "1.8.2"})); got != "broken shim: jq" {
 		t.Errorf("a shim pointing at nothing must be a deviation, got %q", got)
 	}
@@ -178,7 +178,7 @@ func TestCheck_BrokenShim(t *testing.T) {
 	if err := os.WriteFile(real, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeShim(t, "jq", real)
+	writeTestShim(t, "jq", real)
 	if got := checkReason(t, oneProfile("jq", profileset.Pin{Version: "1.8.2"})); got != "" {
 		t.Errorf("a shim pointing at a real file conforms, got %q", got)
 	}
