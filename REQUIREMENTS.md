@@ -421,6 +421,7 @@ target path unparseable.
 | TR-30 | A running binary cannot be replaced | Versioned directory + `current` junction; handle the junction itself being held open | **Met** |
 | TR-31 | Path length limit | Shallow layout; document enabling long paths | **Met** |
 | TR-32 | Antivirus false positives on freshly built binaries | Sign the published binary; allowlisting procedure arranged in advance | **Partial** |
+| TR-33 | The binary identifies itself to Windows: product name and version in the PE resource | Properties dialog, AppLocker/WDAC publisher rules, and a prerequisite of every free code-signing programme | **Met** |
 
 TR-30 required more than the junction. A self-updating application —
 Zen Browser is the case that surfaced it — replaces the `current`

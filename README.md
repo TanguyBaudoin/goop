@@ -623,6 +623,12 @@ Releases page in a browser may warn, some antivirus heuristics are wary
 of freshly built Go binaries, and locked-down environments using
 AppLocker or WDAC will refuse it.
 
+How releases are built, what you can verify without a signature, and
+what one would and would not attest to: **[Code signing
+policy](CODE_SIGNING.md)**. The binary now carries a Windows version
+resource, so its product name and version show in the file properties
+dialog and an AppLocker publisher rule can name them.
+
 **No `checkver`/`autoupdate`.** Those generate new manifest versions and
 are a bucket *maintainer's* tools; goop consumes buckets rather than
 producing them, and `scoop create` is absent for the same reason. With

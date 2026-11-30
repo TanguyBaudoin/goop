@@ -11,6 +11,58 @@ install or pinned file is called out explicitly under **Changed**.
 `goop version` reports the running build, including the commit it was
 built from — quote it in bug reports.
 
+## [Unreleased]
+
+### Added
+
+- **`goop.exe` carries a Windows version resource.** A Go binary has
+  none unless one is handed to the linker, so until now the file
+  reported nothing at all — `ProductName`, `FileVersion`,
+  `ProductVersion`, `CompanyName` were all empty, which is what the
+  properties dialog showed anyone trying to work out what a stray
+  `goop.exe` was.
+
+  Three things wanted it. The properties dialog, where anyone looks
+  first. An AppLocker or WDAC publisher rule, which can now name a
+  product instead of a hash that changes every release. And any free
+  code-signing programme for open source, which requires "artifact
+  metadata (product name and version) enforced" before it will sign
+  anything.
+
+  Generated at build time by `scripts/build.ps1` from the version being
+  built, not committed: a committed `.syso` would be a second place the
+  release number lives and the last place anyone would look when it
+  went stale — the properties dialog would then confidently report the
+  previous release.
+
+  Written in the repository (`internal/winres`) rather than taken from
+  a dependency. The format is small and fully specified, the project
+  has two dependencies and both are `golang.org/x`, and a build-time
+  code generator for a tool whose point is verifiable provenance is the
+  thing not to outsource.
+
+  Correctness is not argued from the specification. The test links a
+  real executable with the generated object and asks **Windows itself**
+  what the resource says, through the same API the properties dialog
+  uses. That test is load-bearing: of seven mutations, the three that
+  corrupt the COFF relocation or the resource tree are caught by
+  nothing else — they produce a directory pointing into unrelated
+  memory, which fails as "no version information" rather than as a
+  wrong string.
+
+- **A published [code signing policy](CODE_SIGNING.md).** States who can
+  release, how a release is built, what you can verify today without a
+  signature, and what a signature would and would not attest to —
+  including that one maintainer remains the project's largest known
+  weakness. Required by the free signing programmes; useful on its own
+  for anyone deciding whether to run this.
+
+### Fixed
+
+- `numericVersion` turned `1.2.3.4.5` into `1.2.3.0`. `SplitN` with a
+  limit of four left `"4.5"` in the fourth field, where it failed to
+  parse and fell to zero. Found by its own test before the code shipped.
+
 ## [0.11.0] — 2026-11-30
 
 Closes the command-surface gap against Scoop. Measured rather than

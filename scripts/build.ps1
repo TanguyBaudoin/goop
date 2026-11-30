@@ -27,6 +27,20 @@ try {
         $Version = "0.1.0-dev"
     }
 
+    # The Windows version resource, so the built binary reports its
+    # product name and version to the properties dialog, to an AppLocker
+    # publisher rule, and to anything that signs it. Generated here
+    # rather than committed: it carries the version being built, and a
+    # committed copy would be a second place the release number lives
+    # and the last place anyone would look when it went stale.
+    #
+    # The name matters. Go links a .syso from the main package's own
+    # directory, and the _windows_amd64 suffix is what keeps it out of
+    # any other target's build.
+    $syso = "cmd\goop\versioninfo_windows_amd64.syso"
+    go run .\cmd\mkversioninfo -version $Version -out $syso
+    if ($LASTEXITCODE -ne 0) { throw "generating $syso failed" }
+
     New-Item -ItemType Directory -Force -Path build | Out-Null
     go build -ldflags "-X main.version=$Version" -o build\goop.exe .\cmd\goop
     if ($LASTEXITCODE -ne 0) { throw "build of cmd\goop failed" }
