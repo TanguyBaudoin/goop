@@ -25,7 +25,7 @@ var topLevelCommands = []string{
 	"machine", "adopt", "digest",
 	"migrate", "profile", "why", "auth", "verify",
 	"cat", "which", "prefix", "home", "shim", "alias",
-	"config", "completion", "self-update", "version", "help",
+	"config", "completion", "self-update", "self-install", "version", "help",
 }
 
 const completionUsage = "usage: goop completion <powershell|bash> [--install]"

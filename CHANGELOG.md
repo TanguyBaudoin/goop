@@ -11,6 +11,61 @@ install or pinned file is called out explicitly under **Changed**.
 `goop version` reports the running build, including the commit it was
 built from — quote it in bug reports.
 
+## [Unreleased]
+
+### Fixed
+
+- **`install.ps1` lays down the versioned layout, instead of leaving it
+  to the first update.** It copied `goop.exe` flat into a real `bin`
+  directory, so a fresh install had no `apps\goop`, no install record,
+  and goop missing from its own `goop list` — and only converted
+  whenever the user happened to run `goop self-update`. The installer
+  and the updater disagreed about the shape of an installation, which is
+  not a difference anyone should have to know about. Outstanding since
+  0.10.0.
+
+  Fixed by giving goop the command it was missing rather than by
+  reimplementing the layout in PowerShell: **`goop self-install`** puts
+  the running binary under goop's own management. The layout is a
+  versioned directory, an install record, the `apps\goop\current`
+  junction and the `bin` junction, each with its own restore-on-failure
+  — a second copy in a shell script would be the one that drifts, in the
+  one place where being wrong leaves the shell with no `goop` at all.
+
+  Running the staged binary is now also a check: it has to start and
+  report its own version before it is allowed to replace anything.
+
+  Verified by running the real installer four ways against throwaway
+  roots: a fresh install, an install over a pre-0.10.0 flat `bin` (which
+  converts, leaving no `bin.pre-migration` behind), the same version
+  twice (idempotent), and a different version over a managed root (new
+  version directory, `bin` repointed, previous version kept).
+
+- **A version constraint goop does not support said the wrong thing.**
+  `goop install jq@~1.7` answered "but bucket main now offers 1.8.2",
+  because the parser's fallthrough for a bare version accepted anything
+  at all and compared `"~1.7"` as a literal version string. Someone
+  arriving from npm or cargo was sent to look for a version problem that
+  did not exist.
+
+  Worse, `goop install "jq@>=1.7 <1.9"` matched `>=`, kept `1.7 <1.9` as
+  the version, and was satisfied by accident — a compound constraint
+  silently meant its first half, so it would have accepted 2.5 too.
+
+  Both are refused now, by rules measured against the real corpus rather
+  than assumed: of 5324 manifests a version starts with a digit (5270),
+  a letter (53) or a dot (1 — `extras/conemu-color-themes`, at
+  `.june.2020.2`), and not one contains whitespace. `>= 1.7` still
+  works; the space there is around the operator and was always trimmed.
+  The refusal names the operators that do work, which is what someone
+  reaching for a tilde actually needs.
+
+### Added
+
+- **`goop self-install [--version <x.y.z>]`** — see above. Also for a
+  `goop.exe` you put somewhere by hand: it files that binary where every
+  other package lives.
+
 ## [0.11.1] — 2026-11-30
 
 Nothing changes about what goop does. The binary now says what it is,

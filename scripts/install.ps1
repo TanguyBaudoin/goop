@@ -304,16 +304,58 @@ if ($bundleExe) {
 Write-Step "Setting up $GoopDir ..."
 $binDir = Join-Path $GoopDir 'bin'
 $shimsDir = Join-Path $GoopDir 'shims'
-foreach ($d in @($GoopDir, $binDir, $shimsDir, (Join-Path $GoopDir 'apps'), (Join-Path $GoopDir 'buckets'), (Join-Path $GoopDir 'cache'))) {
+# bin is deliberately NOT created here. It is a junction to
+# apps\goop\<version>, and `goop self-install` below is what creates it;
+# a real directory sitting in its place first would only have to be
+# moved aside again.
+foreach ($d in @($GoopDir, $shimsDir, (Join-Path $GoopDir 'apps'), (Join-Path $GoopDir 'buckets'), (Join-Path $GoopDir 'cache'))) {
     New-Item -ItemType Directory -Force -Path $d | Out-Null
 }
 
-# goop.exe itself lives in bin\, deliberately separate from shims\ (which
-# holds *managed app* shims goop creates/removes on install/uninstall) --
-# keeping the manager's own binary out of that directory means nothing
-# in goop's own shim-reconciliation logic can ever touch it.
-Copy-Item -Path $stagedExe -Destination (Join-Path $binDir 'goop.exe') -Force
-Write-Ok "installed $binDir\goop.exe"
+# goop installs itself, rather than this script copying the binary into
+# bin\ and calling it done.
+#
+# The layout is a versioned directory, an install record, the
+# apps\goop\current junction and the bin junction, each with its own
+# restore-on-failure. That logic lives in Go, is tested there, and a
+# second copy here would be the one that drifts -- in the one place
+# where being wrong leaves the shell with no `goop` at all.
+#
+# It also means the installer and `goop self-update` now agree on the
+# shape of an installation. They did not: this script laid goop.exe flat
+# in a real bin directory, with no apps\goop and no receipt, and the
+# tree only converted whenever the user happened to update.
+#
+# Running the staged binary is a check as much as a step: it must start
+# and report its own version before it is allowed to replace anything.
+# Saved and restored around the call, not just set.
+#
+# self-install has to be told which root to install into, and GOOP_HOME
+# is how. But the block below decides whether to *persist* GOOP_HOME by
+# comparing it with $GoopDir -- so setting it here and leaving it set
+# made that comparison always equal, and a non-default install silently
+# stopped persisting its root. The next shell would then resolve goop to
+# <home>\goop and find none of the packages. Caught by running the
+# installer for real against a non-default directory; nothing in the
+# script's own output would have shown it.
+$previousGoopHome = $env:GOOP_HOME
+$env:GOOP_HOME = $GoopDir
+try {
+    if ($DryRun) {
+        Write-Ok "DRYRUN: would run `"$stagedExe`" self-install into $GoopDir"
+    } else {
+        & $stagedExe self-install
+        if ($LASTEXITCODE -ne 0) {
+            throw "goop self-install failed (exit $LASTEXITCODE). Nothing was added to PATH."
+        }
+        if (-not (Test-Path (Join-Path $binDir 'goop.exe'))) {
+            throw "goop self-install reported success but $binDir\goop.exe is not there. Nothing was added to PATH."
+        }
+        Write-Ok "installed $binDir\goop.exe"
+    }
+} finally {
+    $env:GOOP_HOME = $previousGoopHome
+}
 if ($tempDir) { Remove-Item -Recurse -Force $tempDir -ErrorAction SilentlyContinue }
 
 # Persist GOOP_HOME only if it needs to differ from what paths.Root()

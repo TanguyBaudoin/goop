@@ -51,6 +51,14 @@ It replaces the binary with the current release and leaves everything
 else alone — your packages, buckets, profiles and `PATH` are untouched,
 and it won't duplicate anything. `goop version` tells you what you're on.
 
+goop is a package of its own, like everything it manages: the binary
+lives in `apps\goop\<version>\` and `<root>\bin` is a junction to it, so
+an update moves a link rather than replacing a file that is running.
+The installer sets that up by handing the job to goop itself
+(`goop self-install`), so a fresh install and an update produce the same
+shape. An install made before 0.11.2 had `goop.exe` sitting flat in
+`bin`; re-running the installer, or any `goop self-update`, converts it.
+
 Or let goop do it:
 
 ```powershell

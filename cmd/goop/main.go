@@ -219,6 +219,8 @@ func run(args []string) int {
 		return cmdCompletion(args[1:])
 	case "self-update":
 		return cmdSelfUpdate(args[1:])
+	case "self-install":
+		return cmdSelfInstall(args[1:])
 	case "version", "--version":
 		return cmdVersion(args[1:])
 	case "-h", "--help", "help":
@@ -412,6 +414,10 @@ func buildHelp() []helpEntry {
 	cmd("goop version", "goop's own version, commit and build date -- quote it in bug reports")
 	cmd("goop self-update [--dry-run] [-y] [--force]", "shows the running and available versions, then asks; never automatic (D7)")
 	cmd("", "refuses to go backwards unless --force -- a local build is not an older release")
+	cmd("goop self-install [--version <x.y.z>]", "put the running binary under goop's own management, where every package lives")
+	cmd("", "apps\\goop\\<version>\\goop.exe with an install record, and <root>\\bin as a junction to it")
+	cmd("", "this is what install.ps1 calls; also for a goop.exe you put somewhere by hand")
+	cmd("", "idempotent, and safe to run from the binary being installed")
 	blank()
 
 	return h.entries
