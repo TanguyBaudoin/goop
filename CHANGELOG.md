@@ -11,7 +11,10 @@ install or pinned file is called out explicitly under **Changed**.
 `goop version` reports the running build, including the commit it was
 built from — quote it in bug reports.
 
-## [Unreleased]
+## [0.11.2] — 2026-11-30
+
+Two defects, both found by running the thing rather than by reading the
+document that claimed it worked.
 
 ### Fixed
 
@@ -1427,7 +1430,8 @@ status. The largest: installation is verified by hand rather than by an
 automated harness, the released binary is not Authenticode-signed so
 SmartScreen may warn on first run, and goop has a single maintainer.
 
-[Unreleased]: https://github.com/TanguyBaudoin/goop/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/TanguyBaudoin/goop/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/TanguyBaudoin/goop/releases/tag/v0.11.2
 [0.11.1]: https://github.com/TanguyBaudoin/goop/releases/tag/v0.11.1
 [0.11.0]: https://github.com/TanguyBaudoin/goop/releases/tag/v0.11.0
 [0.10.0]: https://github.com/TanguyBaudoin/goop/releases/tag/v0.10.0
