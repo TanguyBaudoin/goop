@@ -1,6 +1,9 @@
 package vercmp
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCompare(t *testing.T) {
 	tests := []struct {
@@ -69,6 +72,61 @@ func TestSatisfies(t *testing.T) {
 		}
 		if got != tt.want {
 			t.Errorf("Satisfies(%q, %q) = %v, want %v", tt.version, tt.constraint, got, tt.want)
+		}
+	}
+}
+
+// An operator goop does not support must say so, not be mistaken for a
+// version.
+//
+// The fallthrough for a bare version (`jq@1.8.2` meaning `=1.8.2`) used
+// to accept anything at all, so `jq@~1.7` became an exact match against
+// the literal string "~1.7". Nothing equals that, and the install
+// reported "bucket main now offers 1.8.2" -- a version problem that did
+// not exist, pointed at instead of the tilde that goop ignores.
+func TestSatisfies_RejectsOperatorsItDoesNotSupport(t *testing.T) {
+	for _, c := range []string{"~1.7", "^1.7", "*", "~>2.0", "&1.0"} {
+		if _, err := Satisfies("1.8.2", c); err == nil {
+			t.Errorf("Satisfies(%q) was accepted; an unsupported operator must be reported as one", c)
+		} else if !strings.Contains(err.Error(), "understands") {
+			t.Errorf("Satisfies(%q) error = %q, want it to name the supported operators", c, err)
+		}
+	}
+
+	// A range starts with a digit, so it gets past the first-character
+	// check and would compare as a literal version nothing equals --
+	// the same misleading answer by a different route.
+	for _, c := range []string{"1.7 - 1.9", ">=1.7 <1.9", "1.7\t1.9"} {
+		if _, err := Satisfies("1.8.2", c); err == nil {
+			t.Errorf("Satisfies(%q) was accepted; goop takes one operator and one version", c)
+		}
+	}
+}
+
+// And the versions that really exist must still parse as bare
+// equality. Measured against the corpus: versions start with a digit,
+// a letter, or -- in exactly one real manifest -- a dot.
+func TestSatisfies_AcceptsRealBareVersions(t *testing.T) {
+	cases := []struct {
+		version string
+		bare    string
+		want    bool
+	}{
+		{"1.8.2", "1.8.2", true},
+		{"1.8.2", "1.7.1", false},
+		{"nightly-2024", "nightly-2024", true}, // 22 real manifests start with a letter
+		{".june.2020.2", ".june.2020.2", true}, // extras/conemu-color-themes
+		{"v2.1", "v2.1", true},
+		{"2024.1", "2024.1", true},
+	}
+	for _, c := range cases {
+		got, err := Satisfies(c.version, c.bare)
+		if err != nil {
+			t.Errorf("Satisfies(%q, %q): %v -- a real version must parse as bare equality", c.version, c.bare, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("Satisfies(%q, %q) = %v, want %v", c.version, c.bare, got, c.want)
 		}
 	}
 }

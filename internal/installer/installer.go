@@ -285,7 +285,14 @@ func installSpec(spec string, stack []string, quiet, force bool) (Record, error)
 	if parsed.Constraint != "" {
 		ok, err := vercmp.Satisfies(m.Version, parsed.Constraint)
 		if err != nil {
-			return Record{}, fmt.Errorf("%s: %w", spec, err)
+			// Not wrapped with the spec. The CLI already prefixes it and
+			// the message below quotes the constraint, so wrapping here
+			// printed the same token twice in a row:
+			//   install jq@~1.7: jq@~1.7: version constraint "~1.7" ...
+			// Nothing is lost for a dependency either: a `depends` entry
+			// carries no constraint (see A4), so this branch is only
+			// ever reached for a spec someone typed.
+			return Record{}, err
 		}
 		if !ok {
 			// Worth being specific about whose problem this is. goop

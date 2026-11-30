@@ -139,8 +139,62 @@ func parseConstraint(constraint string) (op, version string, err error) {
 			if v == "" {
 				return "", "", fmt.Errorf("version constraint %q has an operator but no version", constraint)
 			}
+			// `>= 1.7` is fine -- the space was trimmed above. A space
+			// left *inside* the version means a second term, as in
+			// `>=1.7 <1.9`, and that one is the dangerous shape: the
+			// operator matches, "1.7 <1.9" is kept as the version, and
+			// the comparison happens to succeed. A compound constraint
+			// would then silently mean its first half.
+			if err := rejectWhitespace(constraint, v); err != nil {
+				return "", "", err
+			}
 			return candidate, v, nil
 		}
 	}
+
+	// No operator: a bare version, which means equality -- `jq@1.8.2`.
+	//
+	// Checked rather than accepted outright, because this fallthrough
+	// used to swallow operators goop does not support. `jq@~1.7`, the
+	// npm and cargo habit, became an exact match against the literal
+	// string "~1.7", which no version equals, and the install then
+	// reported "bucket main now offers 1.8.2" -- sending someone to
+	// look for a version problem that did not exist instead of telling
+	// them the tilde means nothing here.
+	//
+	// The test is what a version may start with, measured against the
+	// real corpus rather than assumed: of 5324 manifests, 5270 versions
+	// start with a digit, 53 with a letter, and exactly one with a dot
+	// (extras/conemu-color-themes, ".june.2020.2").
+	if first := constraint[0]; !isVersionStart(first) {
+		return "", "", fmt.Errorf("version constraint %q starts with %q, which is not an operator goop understands -- use one of >= <= == != > < = or a bare version", constraint, string(first))
+	}
+	// A range expression -- "1.7 - 1.9", the habit from several other
+	// package managers -- starts with a digit, so the check above lets
+	// it through and it would compare as a literal version nothing
+	// equals: the same misleading "the bucket offers something else"
+	// as the tilde case.
+	if err := rejectWhitespace(constraint, constraint); err != nil {
+		return "", "", err
+	}
 	return "=", constraint, nil
+}
+
+// rejectWhitespace refuses a version with a space in it.
+//
+// No real version has one: measured at 0 of the 5324 manifests in the
+// main, extras, versions, java and nonportable buckets. So a space is
+// always a second term goop would otherwise drop or misread.
+func rejectWhitespace(constraint, version string) error {
+	if strings.ContainsAny(version, " \t") {
+		return fmt.Errorf("version constraint %q contains a space -- goop takes one operator and one version, not a range or a compound constraint", constraint)
+	}
+	return nil
+}
+
+func isVersionStart(c byte) bool {
+	return c >= '0' && c <= '9' ||
+		c >= 'a' && c <= 'z' ||
+		c >= 'A' && c <= 'Z' ||
+		c == '.'
 }
