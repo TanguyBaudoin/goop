@@ -384,6 +384,28 @@ itself, mirroring Scoop's `Get-InstallationHelper`. One deliberate
 narrowing: Scoop can use `lessmsi` for MSI files, goop always uses
 `msiexec /a` and never installs lessmsi.
 
+**"Consistent with Scoop" extends past the helper to what happens to its
+output, and that is where this requirement was actually broken.** Each
+extractor unpacks into a temporary directory and then flattens it into
+the app directory. Scoop does that with `movedir` — `robocopy /e /move`
+— and the reason is not taste: a directory whose name already exists at
+the destination has to be *merged* into it, and `Move-Item` cannot do
+that. It raises a non-terminating error and leaves the subtree behind,
+which the cleanup step then deletes. goop used `Move-Item` until 0.11.3
+while carrying an unused port of `movedir`, and the result was packages
+installing successfully with files missing: `python`, which expands
+eight MSIs into one directory, lost 2058 of its 3853 files, including
+every compiled extension module. Any manifest whose directory receives
+more than one archive was exposed: of the 46 manifests that call
+`Expand-MsiArchive`, 18 expand an entire wildcard set of MSIs into one
+directory (`main/python` and its 15 `versions` siblings,
+`extras/jellyfin-media-player`, `extras/openoffice`), and `libreoffice`,
+`swift` and `aws-session-manager-plugin` expand two or three into the
+same directory or one nested inside it. `Expand-MsiArchive`
+now also refuses to delete anything left under its staging directory
+after the move, so a future regression of this shape stops the install
+instead of quietly shrinking the package.
+
 **TR-04 is stronger than it reads, and the strength is where the bugs
 were.** Hooks run against a `<version>.partial` staging directory, and a
 single rename commits the install. Anything a hook *persists* past that

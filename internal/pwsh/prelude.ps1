@@ -181,6 +181,19 @@ function installed($app, $global) {
 # extraction directory into the app dir -- direct port of Scoop's own
 # implementation. Exit codes 0-7 are robocopy successes (files
 # copied/skipped, no failures); 8+ means real failure.
+#
+# Every extractor here has to go through this and not Move-Item, because
+# only robocopy *merges*: `Move-Item -Destination $dest -Force` on a
+# directory whose name already exists under $dest raises a non-terminating
+# "Cannot create a file when that file already exists" and leaves the
+# whole subtree where it was. Scoop uses movedir in Expand-7zipArchive,
+# Expand-MsiArchive and Expand-ZipArchive for exactly this reason, and
+# goop using Move-Item instead cost a real install real files: python's
+# manifest expands eight MSIs into one $dir, and tcltk.msi's Lib\idlelib,
+# Lib\tkinter and Lib\turtledemo arrive under a Lib that core.msi and
+# lib.msi already created -- so idle, IDLE and tkinter were silently
+# dropped, the extractor reported success, and only the shim pre-check
+# noticed anything was wrong.
 function movedir($from, $to) {
     $from = $from.TrimEnd('\')
     $to = $to.TrimEnd('\')
@@ -489,8 +502,10 @@ function Expand-7zipArchive {
     if (-not $ok) { abort "7z extraction of '$Path' failed." }
 
     if ($ExtractDir) {
-        $src = Join-Path $target $ExtractDir
-        Get-ChildItem -Path $src -Force | Move-Item -Destination $dest -Force
+        # movedir, not Move-Item: see the note on movedir itself -- a
+        # directory whose name already exists at the destination has to be
+        # merged into it, and Move-Item cannot do that.
+        movedir (Join-Path $target $ExtractDir) $dest | Out-Null
         Remove-Item $target -Recurse -Force
     }
     if ($Removal) { Remove-Item $Path -Force }
@@ -535,7 +550,30 @@ function Expand-MsiArchive {
     $source = "$dest\SourceDir"
     if ($ExtractDir) { $source = Join-Path $source $ExtractDir }
     if (Test-Path $source) {
-        Get-ChildItem -Path $source -Force | Move-Item -Destination $dest -Force
+        # movedir, not Move-Item: python's manifest expands eight MSIs into
+        # one $dir, and tcltk.msi's Lib\idlelib, Lib\tkinter and
+        # Lib\turtledemo land under a Lib that core.msi and lib.msi already
+        # created. See the note on movedir.
+        movedir $source $dest | Out-Null
+    }
+    # An administrative install writes a copy of the MSI itself into
+    # TARGETDIR -- that is what makes the result an "image". It is not part
+    # of the package: without -ExtractDir it rides along into $dest (eight
+    # stray .msi files in a python install), and with one it stays behind
+    # in SourceDir. Scoop deletes it (lib/decompress.ps1), so do we.
+    $msiName = Split-Path $Path -Leaf
+    $msiCopy = Join-Path $dest $msiName
+    if ($msiCopy -ne $Path) { Remove-Item $msiCopy -Force -ErrorAction SilentlyContinue }
+
+    # Nothing else should be left under SourceDir at this point. If
+    # anything is, the move didn't do what we think it did, and deleting it
+    # quietly is how a package ends up missing files while the install
+    # reports success -- which is exactly what the Move-Item this replaced
+    # did.
+    $leftover = @(Get-ChildItem -Path "$dest\SourceDir" -Recurse -Force -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ne $msiName })
+    if ($leftover.Count -gt 0) {
+        abort "msiexec extraction of '$Path' left $($leftover.Count) file(s) behind under '$dest\SourceDir' (first: $($leftover[0].FullName)). Refusing to discard them."
     }
     Remove-Item "$dest\SourceDir" -Recurse -Force -ErrorAction SilentlyContinue
     if ($Removal) { Remove-Item $Path -Force }
@@ -553,7 +591,8 @@ function Expand-ZipArchive {
     if ($ExtractDir) {
         $tmp = Join-Path $dest '_goop_tmp'
         Expand-Archive -Path $Path -DestinationPath $tmp -Force
-        Get-ChildItem -Path (Join-Path $tmp $ExtractDir) -Force | Move-Item -Destination $dest -Force
+        # movedir, not Move-Item: see the note on movedir itself.
+        movedir (Join-Path $tmp $ExtractDir) $dest | Out-Null
         Remove-Item $tmp -Recurse -Force
     } else {
         Expand-Archive -Path $Path -DestinationPath $dest -Force

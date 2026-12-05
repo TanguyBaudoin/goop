@@ -11,6 +11,69 @@ install or pinned file is called out explicitly under **Changed**.
 `goop version` reports the running build, including the commit it was
 built from — quote it in bug reports.
 
+## [Unreleased]
+
+One defect, reported from a real install and far larger than it looked.
+
+### Fixed
+
+- **Extraction merges directories again, instead of silently discarding
+  them.** Every extractor flattened its temporary directory into the app
+  directory with `Get-ChildItem … | Move-Item -Destination $dest -Force`.
+  `Move-Item` cannot merge: handed a directory whose name already exists
+  under the destination, it raises a *non-terminating* "Cannot create a
+  file when that file already exists", leaves the whole subtree where it
+  was, and the cleanup immediately afterwards deleted it. Only the
+  entries whose top-level name happened to be new survived, and the
+  extractor reported success.
+
+  Scoop does this with `movedir` — `robocopy /e /move`, which merges —
+  and goop had a faithful port of `movedir` in its prelude that was
+  called from nowhere. The three extractors that flatten
+  (`Expand-7zipArchive`, `Expand-MsiArchive`, `Expand-ZipArchive`) now
+  use it, as Scoop's do.
+
+  It mattered most where one directory receives more than one archive.
+  `python` expands eight MSIs into a single `$dir`, so `lib.msi`'s and
+  `tcltk.msi`'s `DLLs\` and `Lib\` arrived under directories `core.msi`
+  had already created. The install that reported success was missing
+  **2058 of 3853 files** — the whole extension-module set (`_ssl`,
+  `_sqlite3`, `_ctypes`, `_bz2`, `_lzma`, `select`, `unicodedata`,
+  `_tkinter`) and 2014 files from `Lib`, IDLE, `tkinter` and
+  `turtledemo` among them. `import ssl` failed, which also means `pip`
+  could not reach PyPI. `tcl\`, the one top-level name that was new,
+  came through intact, which is what made it look like a problem with
+  one `bin` entry rather than with half the package.
+
+  Reported as a missing shim: `install python: shim idle would point at
+  a missing target …\Lib\idlelib\idle.bat`. The shim pre-check was the
+  only thing that noticed, and only for the one missing file a manifest
+  happened to name.
+
+- **The MSI itself no longer ships inside the package.** An
+  administrative install writes a copy of the `.msi` into its target
+  directory — that is what makes the result an image — and goop kept it,
+  so a python install carried eight stray `.msi` files that Scoop
+  deletes. Removed, as Scoop does.
+
+- **A silent extraction is now a loud one.** `Expand-MsiArchive` aborts
+  if anything is still under its staging directory after the move,
+  naming the first file, rather than deleting it. Run against the real
+  python manifest with the old `Move-Item` restored, it stops at
+  `lib.msi` with "left 27 file(s) behind … Refusing to discard them" —
+  the failure the previous behaviour turned into a quietly incomplete
+  install.
+
+### Verified
+
+- The two previously-lost trees come back on a real install into a
+  throwaway root, and `import tkinter; Tk()` opens and closes a real Tk
+  window on it.
+- Merge is pinned by tests driving the real prelude through real
+  archives, with a destination that already holds a colliding directory;
+  restoring `Move-Item` at either call site fails them.
+- `python` joins the real-install harness as its multi-archive shape.
+
 ## [0.11.2] — 2026-11-30
 
 Two defects, both found by running the thing rather than by reading the

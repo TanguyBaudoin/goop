@@ -26,6 +26,15 @@ var harnessDefault = []struct {
 	{"jq", "bare executable, nothing to unpack at all"},
 	{"ripgrep", "plain zip with extract_dir"},
 	{"7zip", "MSI through msiexec, plus post_install, shortcuts and persist"},
+	// The only shape in the set where one $dir receives more than one
+	// archive, so the extractor has to merge rather than move: eight MSIs
+	// expanded in a loop, three of whose directories (Lib\idlelib,
+	// Lib\tkinter, Lib\turtledemo) land under a Lib that two earlier MSIs
+	// already created. goop used Move-Item where Scoop uses robocopy and
+	// lost all three, silently -- the bin-entry check below is what caught
+	// it. Also drags in a dark.exe dependency and a persist junction that
+	// post_install writes through.
+	{"python", "several MSIs expanded into one directory, so the extraction has to merge"},
 	{"gsudo", "psmodule registration"},
 	{"apngasm", ".7z, which also forces the implicit 7zip helper to install"},
 	{"curl", ".tar.xz -- a compressed tar, which 7z has to unpack in two passes"},
